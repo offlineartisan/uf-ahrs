@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "uf_ahrs_base",
+    deps = [
+        "//dsp_core",
+        "@rattle//library/std",
+    ],
+    visibility = ["//uf_ahrs:__subpackages__"],
+)
+
+rattle_test(
+    name = "uf_ahrs_base_test",
+    crate = ":uf_ahrs_base",
+)

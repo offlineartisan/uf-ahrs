@@ -1,0 +1,52 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.uf_ahrs_opt.crate.given use
+    lpf_mat3_steady_opt-given,
+    madgwick_6d_batch_opt-given, madgwick_9d_batch_opt-given,
+    mahony_6d_batch_opt-given, mahony_9d_batch_opt-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub mahony_6d_batch_opt {𝓁} : mahony_6d_batch_opt-given {𝓁, _}
+mahony_6d_batch_opt = record {
+  loop-i = λ now.
+    (now.i ≤ now.frames)
+    × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.frames - now.i;
+}
+
+abbrev pub mahony_9d_batch_opt {𝓁} : mahony_9d_batch_opt-given {𝓁, _}
+mahony_9d_batch_opt = record {
+  loop-i = λ now.
+    (now.i ≤ now.frames)
+    × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.frames - now.i;
+}
+
+abbrev pub madgwick_6d_batch_opt {𝓁} : madgwick_6d_batch_opt-given {𝓁, _}
+madgwick_6d_batch_opt = record {
+  loop-i = λ now.
+    (now.i ≤ now.frames)
+    × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.frames - now.i;
+}
+
+abbrev pub madgwick_9d_batch_opt {𝓁} : madgwick_9d_batch_opt-given {𝓁, _}
+madgwick_9d_batch_opt = record {
+  loop-i = λ now.
+    (now.i ≤ now.frames)
+    × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.frames - now.i;
+}
+
+abbrev pub lpf_mat3_steady_opt {𝓁} : lpf_mat3_steady_opt-given {𝓁, _}
+lpf_mat3_steady_opt = record {
+  loop-k = λ now.
+    (now.k ≤ 9)
+    × (length now.x.old ≡ length now.args.x.old)
+    × (length now.s0.old ≡ length now.args.s0.old)
+    × (length now.s1.old ≡ length now.args.s1.old);
+  loop-k-measure = λ now. 9 - now.k;
+}

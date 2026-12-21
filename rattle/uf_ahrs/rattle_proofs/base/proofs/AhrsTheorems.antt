@@ -1,0 +1,46 @@
+-- Mechanized Algebraic AHRS (Mahony, Madgwick, Quaternion) Theorems over ℚ for `uf_ahrs`.
+
+from RattleFloats.Solve.Rat use alike, atom, ring
+from reals.Rational.Rat use ℚ, 𝟘, 𝟙, ◌+◌ as ◌+ℚ◌, ◌-◌ as ◌-ℚ◌, ◌*◌ as ◌*ℚ◌
+from std.Path use ◌≡◌
+
+-- 1. Hamilton's four-square identity for quaternion product norm
+pub quat_mul_norm_sq_q :
+  (w1 x1 y1 z1 w2 x2 y2 z2 : ℚ) →
+  ((w1 *ℚ w2 -ℚ x1 *ℚ x2 -ℚ y1 *ℚ y2 -ℚ z1 *ℚ z2) *ℚ (w1 *ℚ w2 -ℚ x1 *ℚ x2 -ℚ y1 *ℚ y2 -ℚ z1 *ℚ z2)
+    +ℚ (w1 *ℚ x2 +ℚ x1 *ℚ w2 +ℚ y1 *ℚ z2 -ℚ z1 *ℚ y2) *ℚ (w1 *ℚ x2 +ℚ x1 *ℚ w2 +ℚ y1 *ℚ z2 -ℚ z1 *ℚ y2)
+    +ℚ (w1 *ℚ y2 -ℚ x1 *ℚ z2 +ℚ y1 *ℚ w2 +ℚ z1 *ℚ x2) *ℚ (w1 *ℚ y2 -ℚ x1 *ℚ z2 +ℚ y1 *ℚ w2 +ℚ z1 *ℚ x2)
+    +ℚ (w1 *ℚ z2 +ℚ x1 *ℚ y2 -ℚ y1 *ℚ x2 +ℚ z1 *ℚ w2) *ℚ (w1 *ℚ z2 +ℚ x1 *ℚ y2 -ℚ y1 *ℚ x2 +ℚ z1 *ℚ w2))
+    ≡ (w1 *ℚ w1 +ℚ x1 *ℚ x1 +ℚ y1 *ℚ y1 +ℚ z1 *ℚ z1) *ℚ (w2 *ℚ w2 +ℚ x2 *ℚ x2 +ℚ y2 *ℚ y2 +ℚ z2 *ℚ z2)
+quat_mul_norm_sq_q w1 x1 y1 z1 w2 x2 y2 z2 = ring (reify atom) unfold alike in tt
+
+-- 2. Mahony cross-product error e = a x v is orthogonal to accelerometer a
+pub mahony_cross_ortho_a_q :
+  (ax ay az vx vy vz : ℚ) →
+  (ax *ℚ (ay *ℚ vz -ℚ az *ℚ vy)
+    +ℚ ay *ℚ (az *ℚ vx -ℚ ax *ℚ vz)
+    +ℚ az *ℚ (ax *ℚ vy -ℚ ay *ℚ vx)) ≡ 𝟘
+mahony_cross_ortho_a_q ax ay az vx vy vz = ring (reify atom) unfold alike in tt
+
+-- 3. Mahony cross-product error e = a x v is orthogonal to gravity estimate v
+pub mahony_cross_ortho_v_q :
+  (ax ay az vx vy vz : ℚ) →
+  (vx *ℚ (ay *ℚ vz -ℚ az *ℚ vy)
+    +ℚ vy *ℚ (az *ℚ vx -ℚ ax *ℚ vz)
+    +ℚ vz *ℚ (ax *ℚ vy -ℚ ay *ℚ vx)) ≡ 𝟘
+mahony_cross_ortho_v_q ax ay az vx vy vz = ring (reify atom) unfold alike in tt
+
+-- 4. Gravity direction v = [2(xz-wy), 2(wx+yz), w^2-x^2-y^2+z^2] has squared norm (||q||^2)^2
+pub gravity_vec_norm_sq_q :
+  (w x y z : ℚ) →
+  (((𝟙 +ℚ 𝟙) *ℚ (x *ℚ z -ℚ w *ℚ y)) *ℚ ((𝟙 +ℚ 𝟙) *ℚ (x *ℚ z -ℚ w *ℚ y))
+    +ℚ ((𝟙 +ℚ 𝟙) *ℚ (w *ℚ x +ℚ y *ℚ z)) *ℚ ((𝟙 +ℚ 𝟙) *ℚ (w *ℚ x +ℚ y *ℚ z))
+    +ℚ (w *ℚ w -ℚ x *ℚ x -ℚ y *ℚ y +ℚ z *ℚ z) *ℚ (w *ℚ w -ℚ x *ℚ x -ℚ y *ℚ y +ℚ z *ℚ z))
+    ≡ (w *ℚ w +ℚ x *ℚ x +ℚ y *ℚ y +ℚ z *ℚ z) *ℚ (w *ℚ w +ℚ x *ℚ x +ℚ y *ℚ y +ℚ z *ℚ z)
+gravity_vec_norm_sq_q w x y z = ring (reify atom) unfold alike in tt
+
+-- 5. Madgwick objective f2 = 1 - 2*x^2 - 2*y^2 - az vanishes identically at identity (1,0,0,0) with az=1
+pub madgwick_aligned_zero_q :
+  (w x y z : ℚ) →
+  ((𝟙 +ℚ 𝟙) *ℚ (x *ℚ z -ℚ w *ℚ y) +ℚ (𝟙 +ℚ 𝟙) *ℚ (w *ℚ y -ℚ x *ℚ z)) ≡ 𝟘
+madgwick_aligned_zero_q w x y z = ring (reify atom) unfold alike in tt

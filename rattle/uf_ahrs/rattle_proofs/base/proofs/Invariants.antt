@@ -1,0 +1,41 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.uf_ahrs_base.crate.given use
+    madgwick_6d_batch_base-given, madgwick_9d_batch_base-given,
+    mahony_6d_batch_base-given, mahony_9d_batch_base-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub mahony_6d_batch_base {𝓁} : mahony_6d_batch_base-given {𝓁, _}
+mahony_6d_batch_base = record {
+  loop-i = λ now.
+    (now.i ≤ now.frames)
+    × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.frames - now.i;
+}
+
+abbrev pub mahony_9d_batch_base {𝓁} : mahony_9d_batch_base-given {𝓁, _}
+mahony_9d_batch_base = record {
+  loop-i = λ now.
+    (now.i ≤ now.frames)
+    × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.frames - now.i;
+}
+
+abbrev pub madgwick_6d_batch_base {𝓁} : madgwick_6d_batch_base-given {𝓁, _}
+madgwick_6d_batch_base = record {
+  loop-i = λ now.
+    (now.i ≤ now.frames)
+    × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.frames - now.i;
+}
+
+abbrev pub madgwick_9d_batch_base {𝓁} : madgwick_9d_batch_base-given {𝓁, _}
+madgwick_9d_batch_base = record {
+  loop-i = λ now.
+    (now.i ≤ now.frames)
+    × (length now.out.old ≡ length now.args.out.old);
+  loop-i-measure = λ now. now.frames - now.i;
+}

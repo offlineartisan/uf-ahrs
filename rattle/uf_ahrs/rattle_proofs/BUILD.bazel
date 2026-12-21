@@ -1,0 +1,32 @@
+load("@rattle//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+rattle_library(
+    name = "uf_ahrs_bridge",
+    deps = [
+        "@rattle//library/std",
+        "//uf_ahrs/base:uf_ahrs_base",
+        "//uf_ahrs/opt:uf_ahrs_opt",
+    ],
+)
+
+rattle_exports(
+    name = "exports",
+    crate = ":uf_ahrs_bridge",
+)
+
+cc_binary(
+    name = "image",
+    linkshared = True,
+    linkopts = ["-fuse-ld=bfd"],
+    tags = ["manual"],
+    deps = [":exports"],
+)
+
+rattle_join(
+    name = "libuf_ahrs_rattle.so",
+    crate = ":uf_ahrs_bridge",
+    image = ":image",
+    o3 = True,
+    whole_program = True,
+)

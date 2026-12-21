@@ -1,0 +1,166 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for proved `uf_ahrs` whole-batch Mahony/Madgwick/VQF kernels.
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uf_ahrs_rattle_mahony_6d_base(
+    inputs: &[f32],
+    out: &mut [f32],
+    frames: usize,
+    dt: f32,
+    kp: f32,
+    ki: f32,
+)
+    requires {
+        (frames * 9 ≤ length inputs.now)
+        × (frames * 7 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    uf_ahrs_base::mahony_6d_batch_base(inputs, out, frames, dt, kp, ki);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uf_ahrs_rattle_mahony_9d_base(
+    inputs: &[f32],
+    out: &mut [f32],
+    frames: usize,
+    dt: f32,
+    kp: f32,
+    ki: f32,
+)
+    requires {
+        (frames * 9 ≤ length inputs.now)
+        × (frames * 7 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    uf_ahrs_base::mahony_9d_batch_base(inputs, out, frames, dt, kp, ki);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uf_ahrs_rattle_madgwick_6d_base(
+    inputs: &[f32],
+    out: &mut [f32],
+    frames: usize,
+    dt: f32,
+    beta: f32,
+)
+    requires {
+        (frames * 9 ≤ length inputs.now)
+        × (frames * 4 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    uf_ahrs_base::madgwick_6d_batch_base(inputs, out, frames, dt, beta);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uf_ahrs_rattle_madgwick_9d_base(
+    inputs: &[f32],
+    out: &mut [f32],
+    frames: usize,
+    dt: f32,
+    beta: f32,
+)
+    requires {
+        (frames * 9 ≤ length inputs.now)
+        × (frames * 4 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    uf_ahrs_base::madgwick_9d_batch_base(inputs, out, frames, dt, beta);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uf_ahrs_rattle_mahony_6d_opt(
+    inputs: &[f32],
+    out: &mut [f32],
+    frames: usize,
+    dt: f32,
+    kp: f32,
+    ki: f32,
+)
+    requires {
+        (frames * 9 ≤ length inputs.now)
+        × (frames * 7 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    uf_ahrs_opt::mahony_6d_batch_opt(inputs, out, frames, dt, kp, ki);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uf_ahrs_rattle_mahony_9d_opt(
+    inputs: &[f32],
+    out: &mut [f32],
+    frames: usize,
+    dt: f32,
+    kp: f32,
+    ki: f32,
+)
+    requires {
+        (frames * 9 ≤ length inputs.now)
+        × (frames * 7 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    uf_ahrs_opt::mahony_9d_batch_opt(inputs, out, frames, dt, kp, ki);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uf_ahrs_rattle_madgwick_6d_opt(
+    inputs: &[f32],
+    out: &mut [f32],
+    frames: usize,
+    dt: f32,
+    beta: f32,
+)
+    requires {
+        (frames * 9 ≤ length inputs.now)
+        × (frames * 4 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    uf_ahrs_opt::madgwick_6d_batch_opt(inputs, out, frames, dt, beta);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uf_ahrs_rattle_madgwick_9d_opt(
+    inputs: &[f32],
+    out: &mut [f32],
+    frames: usize,
+    dt: f32,
+    beta: f32,
+)
+    requires {
+        (frames * 9 ≤ length inputs.now)
+        × (frames * 4 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    uf_ahrs_opt::madgwick_9d_batch_opt(inputs, out, frames, dt, beta);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn uf_ahrs_rattle_lpf_mat3_steady_opt(
+    x: &mut [f32],
+    ba: &[f32],
+    s0: &mut [f32],
+    s1: &mut [f32],
+)
+    requires {
+        (9 ≤ length x.old)
+        × (5 ≤ length ba.now)
+        × (9 ≤ length s0.old)
+        × (9 ≤ length s1.old)
+    }
+    ensures {
+        (length x.new ≡ length x.old)
+        × (length s0.new ≡ length s0.old)
+        × (length s1.new ≡ length s1.old)
+    }
+{
+    uf_ahrs_opt::lpf_mat3_steady_opt(x, ba, s0, s1);
+}

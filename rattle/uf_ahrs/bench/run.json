@@ -1,0 +1,56 @@
+{
+  "slug": "uf_ahrs",
+  "rounds": 15,
+  "seed": 20261221,
+  "cpu": 0,
+  "summary": {
+    "madgwick_6d": {
+      "orig_us": 1402.904,
+      "rattle_opt_us": 1688.353,
+      "backport_us": 1411.712,
+      "rattle_speedup": 0.8309304985391088,
+      "backport_speedup": 0.9937607670686373,
+      "capture_pct": 3.0856650399896273
+    },
+    "madgwick_9d": {
+      "orig_us": 2372.843,
+      "rattle_opt_us": 2502.367,
+      "backport_us": 2370.638,
+      "rattle_speedup": 0.948239406929519,
+      "backport_speedup": 1.0009301293575823,
+      "capture_pct": -1.7023872023717006
+    },
+    "mahony_6d": {
+      "orig_us": 2418.98,
+      "rattle_opt_us": 1533.43,
+      "backport_us": 1907.546,
+      "rattle_speedup": 1.577496201326438,
+      "backport_speedup": 1.2681109656071203,
+      "capture_pct": 57.753260685449725
+    },
+    "mahony_9d": {
+      "orig_us": 2510.583,
+      "rattle_opt_us": 2262.315,
+      "backport_us": 2526.112,
+      "rattle_speedup": 1.109740685978743,
+      "backport_speedup": 0.9938526082770677,
+      "capture_pct": -6.254934184026936
+    },
+    "vqf_6d": {
+      "orig_us": 7006.006,
+      "rattle_opt_us": 7012.649,
+      "backport_us": 6981.339,
+      "rattle_speedup": 0.999052711749868,
+      "backport_speedup": 1.0035332763528602,
+      "capture_pct": -371.32319735059855
+    },
+    "vqf_9d": {
+      "orig_us": 8489.072,
+      "rattle_opt_us": 8495.835,
+      "backport_us": 8451.712,
+      "rattle_speedup": 0.9992039628829893,
+      "backport_speedup": 1.0044204061851612,
+      "capture_pct": -552.4175661689494
+    }
+  }
+}

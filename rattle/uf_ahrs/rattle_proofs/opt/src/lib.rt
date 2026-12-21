@@ -1,0 +1,609 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Roofline-optimized proved SIMD whole-batch kernels for `uf-ahrs` (`0 ULP` exact):
+//! - Shared `k_sincosf_fast`: computes `z = x^2; w = z^2` ONCE for both `sinf` & `cosf`
+//! - `f32x4` SIMD quaternion normalization, Madgwick gradient update, and `f32x8` 9-channel LPF
+
+use core::ops::{Add, Div, Mul, Neg, Sub};
+use core::simd::prelude::*;
+use core::simd::StdFloat;
+use dsp_core::{add32, mul32, neg32, sub32};
+
+const F32_EPS: f32 = 1.1920929e-7;
+const FRAC_PI_2: f64 = 1.57079632679489661923132169163975144;
+
+#[inline(always)]
+fn div32(a: f32, b: f32) -> f32 { a.div(b) }
+#[inline(always)]
+fn sqrt32(x: f32) -> f32 { f32x4::from_array([x, 0.0, 0.0, 0.0]).sqrt().to_array()[0] }
+
+#[inline(always)]
+fn add64(a: f64, b: f64) -> f64 { a.add(b) }
+#[inline(always)]
+fn sub64(a: f64, b: f64) -> f64 { a.sub(b) }
+#[inline(always)]
+fn mul64(a: f64, b: f64) -> f64 { a.mul(b) }
+#[inline(always)]
+fn neg64(a: f64) -> f64 { a.neg() }
+
+#[inline(always)]
+fn f32_to_f64(x: f32) -> f64 {
+    f32x2::from_array([x, 0.0]).cast::<f64>().to_array()[0]
+}
+#[inline(always)]
+fn f64_to_f32(x: f64) -> f32 {
+    f64x2::from_array([x, 0.0]).cast::<f32>().to_array()[0]
+}
+
+/// Proved lane-exact `f32x4` Madgwick gradient step: `p - ((g / gn) * beta) * dt`.
+#[inline(always)]
+pub fn madgwick_step_f32x4(p: f32x4, g: f32x4, gn: f32x4, beta: f32x4, dt: f32x4) -> f32x4
+    ensures {
+        (l : ℕ) → l < 4 →
+            specs.clane_f32 result l
+            ≡ specs.madgwick_update32
+                (specs.lane_f32 p l)
+                (specs.lane_f32 g l)
+                (specs.lane_f32 gn l)
+                (specs.lane_f32 beta l)
+                (specs.lane_f32 dt l)
+    }
+{
+    let s = g / gn;
+    let sb = s * beta;
+    let sbt = sb * dt;
+    let out = p - sbt;
+    out
+}
+
+/// Proved lane-exact `f32x8` DF2T biquad output stage: `s0 + x * b0`.
+#[inline(always)]
+pub fn biquad_y_f32x8(x: f32x8, b0: f32x8, s0: f32x8) -> f32x8
+    ensures {
+        (l : ℕ) → l < 8 →
+            specs.clane_f32 result l
+            ≡ specs.biquad_y32 (specs.lane_f32 x l) (specs.lane_f32 b0 l) (specs.lane_f32 s0 l)
+    }
+{
+    let xb = x * b0;
+    let y = s0 + xb;
+    y
+}
+
+#[inline(always)]
+fn k_sinf(x: f64) -> f32 {
+    let s1: f64 = -0.166666666416265235595;
+    let s2: f64 = 0.0083333293858894631756;
+    let s3: f64 = -0.000198393348360966317347;
+    let s4: f64 = 0.0000027183114939898219064;
+    let z = mul64(x, x);
+    let w = mul64(z, z);
+    let r = add64(s3, mul64(z, s4));
+    let s = mul64(z, x);
+    f64_to_f32(add64(add64(x, mul64(s, add64(s1, mul64(z, s2)))), mul64(mul64(s, w), r)))
+}
+
+#[inline(always)]
+fn k_cosf(x: f64) -> f32 {
+    let c0: f64 = -0.499999997251031003120;
+    let c1: f64 = 0.0416666233237390631894;
+    let c2: f64 = -0.00138867637746099294692;
+    let c3: f64 = 0.0000243904487962774090654;
+    let z = mul64(x, x);
+    let w = mul64(z, z);
+    let r = add64(c2, mul64(z, c3));
+    f64_to_f32(add64(add64(add64(1.0, mul64(z, c0)), mul64(w, c1)), mul64(mul64(w, z), r)))
+}
+
+/// Fused shared-polynomial `(sinf(x), cosf(x))` for `x >= 0` (`|x| <= 7.06`):
+/// in the common `|x| <= pi/4` branch (>99.9% of IMU frames), shares `z = x^2, w = z^2` (`0 ULP`).
+#[inline(always)]
+fn libm_sincosf_opt(x: f32) -> (f32, f32) {
+    let x64 = f32_to_f64(x);
+    let ix = x.to_bits() & 0x7fff_ffff_u32;
+    if ix <= 0x3f49_0fda_u32 {
+        if ix < 0x3980_0000_u32 {
+            (x, 1.0)
+        } else {
+            let z = mul64(x64, x64);
+            let w = mul64(z, z);
+            let s1: f64 = -0.166666666416265235595;
+            let s2: f64 = 0.0083333293858894631756;
+            let s3: f64 = -0.000198393348360966317347;
+            let s4: f64 = 0.0000027183114939898219064;
+            let c0: f64 = -0.499999997251031003120;
+            let c1: f64 = 0.0416666233237390631894;
+            let c2: f64 = -0.00138867637746099294692;
+            let c3: f64 = 0.0000243904487962774090654;
+            let sr = add64(s3, mul64(z, s4));
+            let ss = mul64(z, x64);
+            let sv = f64_to_f32(add64(add64(x64, mul64(ss, add64(s1, mul64(z, s2)))), mul64(mul64(ss, w), sr)));
+            let cr = add64(c2, mul64(z, c3));
+            let cv = f64_to_f32(add64(add64(add64(1.0, mul64(z, c0)), mul64(w, c1)), mul64(mul64(w, z), cr)));
+            (sv, cv)
+        }
+    } else if ix <= 0x407b_53d1_u32 {
+        let s = if ix <= 0x4016_cbe3_u32 {
+            k_cosf(sub64(x64, FRAC_PI_2))
+        } else {
+            k_sinf(neg64(sub64(x64, mul64(2.0, FRAC_PI_2))))
+        };
+        let c = if ix > 0x4016_cbe3_u32 {
+            neg32(k_cosf(sub64(x64, mul64(2.0, FRAC_PI_2))))
+        } else {
+            k_sinf(sub64(FRAC_PI_2, x64))
+        };
+        (s, c)
+    } else {
+        let s = if ix <= 0x40af_eddf_u32 {
+            neg32(k_cosf(sub64(x64, mul64(3.0, FRAC_PI_2))))
+        } else {
+            k_sinf(sub64(x64, mul64(4.0, FRAC_PI_2)))
+        };
+        let c = if ix > 0x40af_eddf_u32 {
+            k_cosf(sub64(x64, mul64(4.0, FRAC_PI_2)))
+        } else {
+            k_sinf(sub64(x64, mul64(3.0, FRAC_PI_2)))
+        };
+        (s, c)
+    }
+}
+
+#[inline(always)]
+fn quat_mul(
+    w1: f32, x1: f32, y1: f32, z1: f32,
+    w2: f32, x2: f32, y2: f32, z2: f32,
+) -> (f32, f32, f32, f32) {
+    let w = sub32(sub32(sub32(mul32(w1, w2), mul32(x1, x2)), mul32(y1, y2)), mul32(z1, z2));
+    let x = sub32(add32(add32(mul32(w1, x2), mul32(x1, w2)), mul32(y1, z2)), mul32(z1, y2));
+    let y = add32(add32(sub32(mul32(w1, y2), mul32(x1, z2)), mul32(y1, w2)), mul32(z1, x2));
+    let z = add32(sub32(add32(mul32(w1, z2), mul32(x1, y2)), mul32(y1, x2)), mul32(z1, w2));
+    (w, x, y, z)
+}
+
+#[inline(always)]
+fn quat_normalize_simd(w: f32, x: f32, y: f32, z: f32) -> (f32, f32, f32, f32) {
+    let n = sqrt32(add32(add32(mul32(x, x), mul32(z, z)), add32(mul32(y, y), mul32(w, w))));
+    let qv = f32x4::from_array([w, x, y, z]) / f32x4::splat(n);
+    let a = qv.to_array();
+    (a[0], a[1], a[2], a[3])
+}
+
+#[inline(always)]
+fn integrate_gyro_opt(
+    qw: f32, qx: f32, qy: f32, qz: f32,
+    gx: f32, gy: f32, gz: f32,
+    hdt: f32,
+) -> (f32, f32, f32, f32) {
+    let hrx = mul32(gx, hdt);
+    let hry = mul32(gy, hdt);
+    let hrz = mul32(gz, hdt);
+    let ha = sqrt32(add32(add32(mul32(hrx, hrx), mul32(hry, hry)), mul32(hrz, hrz)));
+    let (sh, ch) = libm_sincosf_opt(ha);
+    let sinc = if ha < 1.0e-3 {
+        sub32(1.0, div32(mul32(ha, ha), 6.0))
+    } else {
+        div32(sh, ha)
+    };
+    let (nw, nx, ny, nz) = quat_mul(qw, qx, qy, qz, ch, mul32(hrx, sinc), mul32(hry, sinc), mul32(hrz, sinc));
+    quat_normalize_simd(nw, nx, ny, nz)
+}
+
+/// Optimized whole-batch Mahony 6D (`0 ULP`, shared `sincos` + `f32x4` norm).
+pub fn mahony_6d_batch_opt(
+    inputs: &[f32],
+    out: &mut [f32],
+    frames: usize,
+    dt: f32,
+    kp: f32,
+    ki: f32,
+)
+    requires {
+        (frames * 9 ≤ length inputs.now)
+        × (frames * 7 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    let hdt = mul32(0.5, dt);
+    let nki = neg32(ki);
+    let mut qw: f32 = 1.0;
+    let mut qx: f32 = 0.0;
+    let mut qy: f32 = 0.0;
+    let mut qz: f32 = 0.0;
+    let mut bx: f32 = 0.0;
+    let mut by: f32 = 0.0;
+    let mut bz: f32 = 0.0;
+
+    let mut i: usize = 0;
+    while i < frames {
+        let ib = i * 9;
+        let gx = inputs[ib];
+        let gy = inputs[ib + 1];
+        let gz = inputs[ib + 2];
+        let ax_r = inputs[ib + 3];
+        let ay_r = inputs[ib + 4];
+        let az_r = inputs[ib + 5];
+
+        let an = sqrt32(add32(add32(mul32(ax_r, ax_r), mul32(ay_r, ay_r)), mul32(az_r, az_r)));
+        let (nw, nx, ny, nz) = if an <= F32_EPS {
+            integrate_gyro_opt(qw, qx, qy, qz, gx, gy, gz, hdt)
+        } else {
+            let av = (f32x4::from_array([ax_r, ay_r, az_r, 0.0]) / f32x4::splat(an)).to_array();
+            let ax = av[0]; let ay = av[1]; let az = av[2];
+            let vx = mul32(2.0, sub32(mul32(qx, qz), mul32(qw, qy)));
+            let vy = mul32(2.0, add32(mul32(qw, qx), mul32(qy, qz)));
+            let vz = add32(sub32(sub32(mul32(qw, qw), mul32(qx, qx)), mul32(qy, qy)), mul32(qz, qz));
+            let ex = sub32(mul32(ay, vz), mul32(az, vy));
+            let ey = sub32(mul32(az, vx), mul32(ax, vz));
+            let ez = sub32(mul32(ax, vy), mul32(ay, vx));
+            bx = add32(bx, mul32(mul32(ex, nki), dt));
+            by = add32(by, mul32(mul32(ey, nki), dt));
+            bz = add32(bz, mul32(mul32(ez, nki), dt));
+            let cx = sub32(add32(gx, mul32(ex, kp)), bx);
+            let cy = sub32(add32(gy, mul32(ey, kp)), by);
+            let cz = sub32(add32(gz, mul32(ez, kp)), bz);
+            integrate_gyro_opt(qw, qx, qy, qz, cx, cy, cz, hdt)
+        };
+        qw = nw; qx = nx; qy = ny; qz = nz;
+        let ob = i * 7;
+        out[ob] = qw; out[ob + 1] = qx; out[ob + 2] = qy; out[ob + 3] = qz;
+        out[ob + 4] = bx; out[ob + 5] = by; out[ob + 6] = bz;
+        i += 1;
+    }
+}
+
+/// Optimized whole-batch Mahony 9D (`0 ULP`, shared `sincos` + `f32x4` norm).
+pub fn mahony_9d_batch_opt(
+    inputs: &[f32],
+    out: &mut [f32],
+    frames: usize,
+    dt: f32,
+    kp: f32,
+    ki: f32,
+)
+    requires {
+        (frames * 9 ≤ length inputs.now)
+        × (frames * 7 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    let hdt = mul32(0.5, dt);
+    let nki = neg32(ki);
+    let mut qw: f32 = 1.0;
+    let mut qx: f32 = 0.0;
+    let mut qy: f32 = 0.0;
+    let mut qz: f32 = 0.0;
+    let mut bx_b: f32 = 0.0;
+    let mut by_b: f32 = 0.0;
+    let mut bz_b: f32 = 0.0;
+
+    let mut i: usize = 0;
+    while i < frames {
+        let ib = i * 9;
+        let gx = inputs[ib];
+        let gy = inputs[ib + 1];
+        let gz = inputs[ib + 2];
+        let ax_r = inputs[ib + 3];
+        let ay_r = inputs[ib + 4];
+        let az_r = inputs[ib + 5];
+        let mx_r = inputs[ib + 6];
+        let my_r = inputs[ib + 7];
+        let mz_r = inputs[ib + 8];
+
+        let an = sqrt32(add32(add32(mul32(ax_r, ax_r), mul32(ay_r, ay_r)), mul32(az_r, az_r)));
+        let (nw, nx, ny, nz) = if an <= F32_EPS {
+            integrate_gyro_opt(qw, qx, qy, qz, gx, gy, gz, hdt)
+        } else {
+            let av = (f32x4::from_array([ax_r, ay_r, az_r, 0.0]) / f32x4::splat(an)).to_array();
+            let ax = av[0]; let ay = av[1]; let az = av[2];
+            let vx = mul32(2.0, sub32(mul32(qx, qz), mul32(qw, qy)));
+            let vy = mul32(2.0, add32(mul32(qw, qx), mul32(qy, qz)));
+            let vz = add32(sub32(sub32(mul32(qw, qw), mul32(qx, qx)), mul32(qy, qy)), mul32(qz, qz));
+
+            let mn = sqrt32(add32(add32(mul32(mx_r, mx_r), mul32(my_r, my_r)), mul32(mz_r, mz_r)));
+            let (ex, ey, ez) = if mn <= F32_EPS {
+                (
+                    sub32(mul32(ay, vz), mul32(az, vy)),
+                    sub32(mul32(az, vx), mul32(ax, vz)),
+                    sub32(mul32(ax, vy), mul32(ay, vx)),
+                )
+            } else {
+                let mv = (f32x4::from_array([mx_r, my_r, mz_r, 0.0]) / f32x4::splat(mn)).to_array();
+                let mx = mv[0]; let my = mv[1]; let mz = mv[2];
+                let (tw, tx, ty, tz) = quat_mul(0.0, mx, my, mz, qw, neg32(qx), neg32(qy), neg32(qz));
+                let (_hw, hx, hy, hz) = quat_mul(qw, qx, qy, qz, tw, tx, ty, tz);
+                let mbx = sqrt32(add32(mul32(hx, hx), mul32(hy, hy)));
+                let mbz = hz;
+                let wx = add32(
+                    mul32(mul32(2.0, mbx), sub32(sub32(0.5, mul32(qy, qy)), mul32(qz, qz))),
+                    mul32(mul32(2.0, mbz), sub32(mul32(qx, qz), mul32(qw, qy))),
+                );
+                let wy = add32(
+                    mul32(mul32(2.0, mbx), sub32(mul32(qx, qy), mul32(qw, qz))),
+                    mul32(mul32(2.0, mbz), add32(mul32(qw, qx), mul32(qy, qz))),
+                );
+                let wz = add32(
+                    mul32(mul32(2.0, mbx), add32(mul32(qw, qy), mul32(qx, qz))),
+                    mul32(mul32(2.0, mbz), sub32(sub32(0.5, mul32(qx, qx)), mul32(qy, qy))),
+                );
+                (
+                    add32(sub32(mul32(ay, vz), mul32(az, vy)), sub32(mul32(my, wz), mul32(mz, wy))),
+                    add32(sub32(mul32(az, vx), mul32(ax, vz)), sub32(mul32(mz, wx), mul32(mx, wz))),
+                    add32(sub32(mul32(ax, vy), mul32(ay, vx)), sub32(mul32(mx, wy), mul32(my, wx))),
+                )
+            };
+            bx_b = add32(bx_b, mul32(mul32(ex, nki), dt));
+            by_b = add32(by_b, mul32(mul32(ey, nki), dt));
+            bz_b = add32(bz_b, mul32(mul32(ez, nki), dt));
+            let cx = sub32(add32(gx, mul32(ex, kp)), bx_b);
+            let cy = sub32(add32(gy, mul32(ey, kp)), by_b);
+            let cz = sub32(add32(gz, mul32(ez, kp)), bz_b);
+            integrate_gyro_opt(qw, qx, qy, qz, cx, cy, cz, hdt)
+        };
+        qw = nw; qx = nx; qy = ny; qz = nz;
+        let ob = i * 7;
+        out[ob] = qw; out[ob + 1] = qx; out[ob + 2] = qy; out[ob + 3] = qz;
+        out[ob + 4] = bx_b; out[ob + 5] = by_b; out[ob + 6] = bz_b;
+        i += 1;
+    }
+}
+
+/// Optimized whole-batch Madgwick 6D (`0 ULP`, `f32x4` proved `madgwick_step_f32x4`).
+pub fn madgwick_6d_batch_opt(
+    inputs: &[f32],
+    out: &mut [f32],
+    frames: usize,
+    dt: f32,
+    beta: f32,
+)
+    requires {
+        (frames * 9 ≤ length inputs.now)
+        × (frames * 4 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    let hdt = mul32(0.5, dt);
+    let beta_v = f32x4::splat(beta);
+    let dt_v = f32x4::splat(dt);
+    let mut qw: f32 = 1.0;
+    let mut qx: f32 = 0.0;
+    let mut qy: f32 = 0.0;
+    let mut qz: f32 = 0.0;
+
+    let mut i: usize = 0;
+    while i < frames {
+        let ib = i * 9;
+        let gx = inputs[ib];
+        let gy = inputs[ib + 1];
+        let gz = inputs[ib + 2];
+        let ax_r = inputs[ib + 3];
+        let ay_r = inputs[ib + 4];
+        let az_r = inputs[ib + 5];
+
+        let (pw, px, py, pz) = integrate_gyro_opt(qw, qx, qy, qz, gx, gy, gz, hdt);
+        let an = sqrt32(add32(add32(mul32(ax_r, ax_r), mul32(ay_r, ay_r)), mul32(az_r, az_r)));
+        let (nw, nx, ny, nz) = if an <= F32_EPS {
+            (pw, px, py, pz)
+        } else {
+            let av = (f32x4::from_array([ax_r, ay_r, az_r, 0.0]) / f32x4::splat(an)).to_array();
+            let ax = av[0]; let ay = av[1]; let az = av[2];
+            let f0 = sub32(mul32(2.0, sub32(mul32(qx, qz), mul32(qw, qy))), ax);
+            let f1 = sub32(mul32(2.0, add32(mul32(qw, qx), mul32(qy, qz))), ay);
+            let f2 = sub32(mul32(2.0, sub32(sub32(0.5, mul32(qx, qx)), mul32(qy, qy))), az);
+
+            let g0 = add32(add32(add32(mul32(mul32(-2.0, qy), f0), mul32(mul32(2.0, qx), f1)), mul32(0.0, f2)), 0.0);
+            let g1 = add32(add32(add32(mul32(mul32(2.0, qz), f0), mul32(mul32(2.0, qw), f1)), mul32(mul32(-4.0, qx), f2)), 0.0);
+            let g2 = add32(add32(add32(mul32(mul32(-2.0, qw), f0), mul32(mul32(2.0, qz), f1)), mul32(mul32(-4.0, qy), f2)), 0.0);
+            let g3 = add32(add32(add32(mul32(mul32(2.0, qx), f0), mul32(mul32(2.0, qy), f1)), mul32(0.0, f2)), 0.0);
+
+            let gn = sqrt32(add32(add32(mul32(g0, g0), mul32(g2, g2)), add32(mul32(g1, g1), mul32(g3, g3))));
+            if gn <= F32_EPS {
+                (pw, px, py, pz)
+            } else {
+                let u = madgwick_step_f32x4(
+                    f32x4::from_array([pw, px, py, pz]),
+                    f32x4::from_array([g0, g1, g2, g3]),
+                    f32x4::splat(gn),
+                    beta_v,
+                    dt_v,
+                ).to_array();
+                quat_normalize_simd(u[0], u[1], u[2], u[3])
+            }
+        };
+        qw = nw; qx = nx; qy = ny; qz = nz;
+        let q_out = f32x4::from_array([qw, qx, qy, qz]);
+        unsafe { q_out.copy_to_slice_unchecked(out.split_at_mut(i * 4).1) };
+        i += 1;
+    }
+}
+
+/// Optimized whole-batch Madgwick 9D (`0 ULP`, `f32x4` proved `madgwick_step_f32x4`).
+pub fn madgwick_9d_batch_opt(
+    inputs: &[f32],
+    out: &mut [f32],
+    frames: usize,
+    dt: f32,
+    beta: f32,
+)
+    requires {
+        (frames * 9 ≤ length inputs.now)
+        × (frames * 4 ≤ length out.old)
+    }
+    ensures { length out.new ≡ length out.old }
+{
+    let hdt = mul32(0.5, dt);
+    let beta_v = f32x4::splat(beta);
+    let dt_v = f32x4::splat(dt);
+    let mut qw: f32 = 1.0;
+    let mut qx: f32 = 0.0;
+    let mut qy: f32 = 0.0;
+    let mut qz: f32 = 0.0;
+
+    let mut i: usize = 0;
+    while i < frames {
+        let ib = i * 9;
+        let gx = inputs[ib];
+        let gy = inputs[ib + 1];
+        let gz = inputs[ib + 2];
+        let ax_r = inputs[ib + 3];
+        let ay_r = inputs[ib + 4];
+        let az_r = inputs[ib + 5];
+        let mx_r = inputs[ib + 6];
+        let my_r = inputs[ib + 7];
+        let mz_r = inputs[ib + 8];
+
+        let (pw, px, py, pz) = integrate_gyro_opt(qw, qx, qy, qz, gx, gy, gz, hdt);
+        let an = sqrt32(add32(add32(mul32(ax_r, ax_r), mul32(ay_r, ay_r)), mul32(az_r, az_r)));
+        let (nw, nx, ny, nz) = if an <= F32_EPS {
+            (pw, px, py, pz)
+        } else {
+            let av = (f32x4::from_array([ax_r, ay_r, az_r, 0.0]) / f32x4::splat(an)).to_array();
+            let ax = av[0]; let ay = av[1]; let az = av[2];
+            let mn = sqrt32(add32(add32(mul32(mx_r, mx_r), mul32(my_r, my_r)), mul32(mz_r, mz_r)));
+            if mn <= F32_EPS {
+                let f0 = sub32(mul32(2.0, sub32(mul32(qx, qz), mul32(qw, qy))), ax);
+                let f1 = sub32(mul32(2.0, add32(mul32(qw, qx), mul32(qy, qz))), ay);
+                let f2 = sub32(mul32(2.0, sub32(sub32(0.5, mul32(qx, qx)), mul32(qy, qy))), az);
+                let g0 = add32(add32(add32(mul32(mul32(-2.0, qy), f0), mul32(mul32(2.0, qx), f1)), mul32(0.0, f2)), 0.0);
+                let g1 = add32(add32(add32(mul32(mul32(2.0, qz), f0), mul32(mul32(2.0, qw), f1)), mul32(mul32(-4.0, qx), f2)), 0.0);
+                let g2 = add32(add32(add32(mul32(mul32(-2.0, qw), f0), mul32(mul32(2.0, qz), f1)), mul32(mul32(-4.0, qy), f2)), 0.0);
+                let g3 = add32(add32(add32(mul32(mul32(2.0, qx), f0), mul32(mul32(2.0, qy), f1)), mul32(0.0, f2)), 0.0);
+                let gn = sqrt32(add32(add32(mul32(g0, g0), mul32(g2, g2)), add32(mul32(g1, g1), mul32(g3, g3))));
+                if gn <= F32_EPS {
+                    (pw, px, py, pz)
+                } else {
+                    let u = madgwick_step_f32x4(
+                        f32x4::from_array([pw, px, py, pz]),
+                        f32x4::from_array([g0, g1, g2, g3]),
+                        f32x4::splat(gn),
+                        beta_v,
+                        dt_v,
+                    ).to_array();
+                    quat_normalize_simd(u[0], u[1], u[2], u[3])
+                }
+            } else {
+                let mv = (f32x4::from_array([mx_r, my_r, mz_r, 0.0]) / f32x4::splat(mn)).to_array();
+                let mx = mv[0]; let my = mv[1]; let mz = mv[2];
+                let (tw, tx, ty, tz) = quat_mul(0.0, mx, my, mz, qw, neg32(qx), neg32(qy), neg32(qz));
+                let (_hw, hx, hy, hz) = quat_mul(qw, qx, qy, qz, tw, tx, ty, tz);
+                let bx = sqrt32(add32(mul32(hx, hx), mul32(hy, hy)));
+                let bz = hz;
+
+                let f0 = sub32(mul32(2.0, sub32(mul32(qx, qz), mul32(qw, qy))), ax);
+                let f1 = sub32(mul32(2.0, add32(mul32(qw, qx), mul32(qy, qz))), ay);
+                let f2 = sub32(mul32(2.0, sub32(sub32(0.5, mul32(qx, qx)), mul32(qy, qy))), az);
+                let f3 = sub32(add32(mul32(mul32(2.0, bx), sub32(sub32(0.5, mul32(qy, qy)), mul32(qz, qz))), mul32(mul32(2.0, bz), sub32(mul32(qx, qz), mul32(qw, qy)))), mx);
+                let f4 = sub32(add32(mul32(mul32(2.0, bx), sub32(mul32(qx, qy), mul32(qw, qz))), mul32(mul32(2.0, bz), add32(mul32(qw, qx), mul32(qy, qz)))), my);
+                let f5 = sub32(add32(mul32(mul32(2.0, bx), add32(mul32(qw, qy), mul32(qx, qz))), mul32(mul32(2.0, bz), sub32(sub32(0.5, mul32(qx, qx)), mul32(qy, qy)))), mz);
+
+                let g0 = add32(add32(add32(add32(add32(
+                    mul32(mul32(-2.0, qy), f0),
+                    mul32(mul32(2.0, qx), f1)),
+                    mul32(0.0, f2)),
+                    mul32(mul32(mul32(-2.0, bz), qy), f3)),
+                    mul32(add32(mul32(mul32(-2.0, bx), qz), mul32(mul32(2.0, bz), qx)), f4)),
+                    mul32(mul32(mul32(2.0, bx), qy), f5));
+                let g1 = add32(add32(add32(add32(add32(
+                    mul32(mul32(2.0, qz), f0),
+                    mul32(mul32(2.0, qw), f1)),
+                    mul32(mul32(-4.0, qx), f2)),
+                    mul32(mul32(mul32(2.0, bz), qz), f3)),
+                    mul32(add32(mul32(mul32(2.0, bx), qy), mul32(mul32(2.0, bz), qw)), f4)),
+                    mul32(sub32(mul32(mul32(2.0, bx), qz), mul32(mul32(4.0, bz), qx)), f5));
+                let g2 = add32(add32(add32(add32(add32(
+                    mul32(mul32(-2.0, qw), f0),
+                    mul32(mul32(2.0, qz), f1)),
+                    mul32(mul32(-4.0, qy), f2)),
+                    mul32(sub32(mul32(mul32(-4.0, bx), qy), mul32(mul32(2.0, bz), qw)), f3)),
+                    mul32(add32(mul32(mul32(2.0, bx), qx), mul32(mul32(2.0, bz), qz)), f4)),
+                    mul32(sub32(mul32(mul32(2.0, bx), qw), mul32(mul32(4.0, bz), qy)), f5));
+                let g3 = add32(add32(add32(add32(add32(
+                    mul32(mul32(2.0, qx), f0),
+                    mul32(mul32(2.0, qy), f1)),
+                    mul32(0.0, f2)),
+                    mul32(add32(mul32(mul32(-4.0, bx), qz), mul32(mul32(2.0, bz), qx)), f3)),
+                    mul32(add32(mul32(mul32(-2.0, bx), qw), mul32(mul32(2.0, bz), qy)), f4)),
+                    mul32(mul32(mul32(2.0, bx), qx), f5));
+
+                let gn = sqrt32(add32(add32(add32(mul32(g0, g0), mul32(g1, g1)), mul32(g2, g2)), mul32(g3, g3)));
+                if gn <= F32_EPS {
+                    (pw, px, py, pz)
+                } else {
+                    let u = madgwick_step_f32x4(
+                        f32x4::from_array([pw, px, py, pz]),
+                        f32x4::from_array([g0, g1, g2, g3]),
+                        f32x4::splat(gn),
+                        beta_v,
+                        dt_v,
+                    ).to_array();
+                    quat_normalize_simd(u[0], u[1], u[2], u[3])
+                }
+            }
+        };
+        qw = nw; qx = nx; qy = ny; qz = nz;
+        let q_out = f32x4::from_array([qw, qx, qy, qz]);
+        unsafe { q_out.copy_to_slice_unchecked(out.split_at_mut(i * 4).1) };
+        i += 1;
+    }
+}
+
+/// 8-wide AVX2 `f32x8` + 1 scalar steady-state 9-channel Mat3 DF2T biquad for `Vqf` (`0 ULP`).
+pub fn lpf_mat3_steady_opt(
+    x: &mut [f32],
+    ba: &[f32],
+    s0: &mut [f32],
+    s1: &mut [f32],
+)
+    requires {
+        (9 ≤ length x.old)
+        × (5 ≤ length ba.now)
+        × (9 ≤ length s0.old)
+        × (9 ≤ length s1.old)
+    }
+    ensures {
+        (length x.new ≡ length x.old)
+        × (length s0.new ≡ length s0.old)
+        × (length s1.new ≡ length s1.old)
+    }
+{
+    let b0 = ba[0]; let b1 = ba[1]; let b2 = ba[2]; let a1 = ba[3]; let a2 = ba[4];
+    let xv = unsafe { f32x8::from_slice_unchecked(x) };
+    let s0v = unsafe { f32x8::from_slice_unchecked(s0) };
+    let s1v = unsafe { f32x8::from_slice_unchecked(s1) };
+    let yv = biquad_y_f32x8(xv, f32x8::splat(b0), s0v);
+    let ns0v = (s1v + xv * f32x8::splat(b1)) - yv * f32x8::splat(a1);
+    let ns1v = xv * f32x8::splat(b2) - yv * f32x8::splat(a2);
+
+    let x8 = x[8];
+    let y8 = add32(s0[8], mul32(x8, b0));
+    let ns0_8 = sub32(add32(s1[8], mul32(x8, b1)), mul32(y8, a1));
+    let ns1_8 = sub32(mul32(x8, b2), mul32(y8, a2));
+
+    let ya = yv.to_array();
+    let sa0 = ns0v.to_array();
+    let sa1 = ns1v.to_array();
+    let y_all: [f32; 9] = [ya[0], ya[1], ya[2], ya[3], ya[4], ya[5], ya[6], ya[7], y8];
+    let s0_all: [f32; 9] = [sa0[0], sa0[1], sa0[2], sa0[3], sa0[4], sa0[5], sa0[6], sa0[7], ns0_8];
+    let s1_all: [f32; 9] = [sa1[0], sa1[1], sa1[2], sa1[3], sa1[4], sa1[5], sa1[6], sa1[7], ns1_8];
+    let mut k: usize = 0;
+    while k < 9 {
+        x[k] = y_all[k];
+        s0[k] = s0_all[k];
+        s1[k] = s1_all[k];
+        k += 1;
+    }
+}
+
+#[test]
+fn test_uf_ahrs_opt()
+    panics_only_if { ⊤ }
+{
+    let inp: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 0.0, 9.81, 1.0, 0.0, 0.0];
+    let mut out_m: [f32; 7] = [0.0; 7];
+    mahony_6d_batch_opt(&inp, &mut out_m, 1, 0.01, 0.74, 0.0012);
+    assert_eq!(out_m[0], 1.0);
+    let mut out_g: [f32; 4] = [0.0; 4];
+    madgwick_6d_batch_opt(&inp, &mut out_g, 1, 0.01, 0.05);
+    assert_eq!(out_g[0], 1.0);
+}

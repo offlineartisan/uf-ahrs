@@ -1,0 +1,14 @@
+-- Exact IEEE-754 binary32 SIMD specifications for optimized `uf_ahrs` kernels.
+
+from Prim.Native.Nat use ℕ
+from RattleIeee.Arithmetic use add, div, mul, sub
+pub from Rattle.dsp_core.specs use clane_f32, lane_f32
+pub from RattleIeee.Float use Float, Format, binary32, canonical_nan, canonicalize
+from native.List use get_or
+from std.List use List
+
+abbrev pub madgwick_update32 : Float → Float → Float → Float → Float → Float
+madgwick_update32 p g gn beta dt = sub binary32 p (mul binary32 (mul binary32 (div binary32 g gn) beta) dt)
+
+abbrev pub biquad_y32 : Float → Float → Float → Float
+biquad_y32 x b0 s0 = add binary32 s0 (mul binary32 x b0)

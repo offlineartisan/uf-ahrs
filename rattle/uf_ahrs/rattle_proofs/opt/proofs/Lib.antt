@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.dsp_core.specs.Lemmas.Canon use add-canon-r, mul-canon-l, sub-canon-r
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use simd_f32_op as simd_op32
+use Rattle.uf_ahrs_opt.crate.needs
+from Rattle.uf_ahrs_opt.specs use biquad_y32, clane_f32, lane_f32, madgwick_update32
+from RattleIeee.Arithmetic use add, div, mul, sub
+from RattleIeee.Float use binary32
+
+pub ruleset default_tactic =
+    (with_elements, auto, lanes, add-canon-r, sub-canon-r, mul-canon-l)
+
+pub madgwick_step_f32x4-returns {𝓁} : needs.madgwick_step_f32x4-returns-goal {𝓁}
+madgwick_step_f32x4-returns known l lt =
+    let hd = simd_op32 (div binary32) known.args.g known.args.gn known.div-s.result l known.div-s.ensures.value omega omega in
+    let hm1 = simd_op32 (mul binary32) known.div-s.result known.args.beta known.mul-sb.result l known.mul-sb.ensures.value omega omega in
+    let cm1 = mul-canon-l binary32 (lane_f32 known.div-s.result l) (lane_f32 known.args.beta l) in
+    let hm2 = simd_op32 (mul binary32) known.mul-sb.result known.args.dt known.mul-sbt.result l known.mul-sbt.ensures.value omega omega in
+    let cm2 = mul-canon-l binary32 (lane_f32 known.mul-sb.result l) (lane_f32 known.args.dt l) in
+    let hs = simd_op32 (sub binary32) known.args.p known.mul-sbt.result known.sub-out.result l known.sub-out.ensures.value omega omega in
+    let cs = sub-canon-r binary32 (lane_f32 known.args.p l) (lane_f32 known.mul-sbt.result l) in
+    grind_qf only (hd, hm1, cm1, hm2, cm2, hs, cs)
+
+pub biquad_y_f32x8-returns {𝓁} : needs.biquad_y_f32x8-returns-goal {𝓁}
+biquad_y_f32x8-returns known l lt =
+    let hm = simd_op32 (mul binary32) known.args.x known.args.b0 known.mul-xb.result l known.mul-xb.ensures.value omega omega in
+    let ha = simd_op32 (add binary32) known.args.s0 known.mul-xb.result known.add-y.result l known.add-y.ensures.value omega omega in
+    let ca = add-canon-r binary32 (lane_f32 known.args.s0 l) (lane_f32 known.mul-xb.result l) in
+    grind_qf only (hm, ha, ca)

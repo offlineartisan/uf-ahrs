@@ -1,0 +1,432 @@
+{
+"target": "uf_ahrs",
+"crate_name": "uf-ahrs",
+"crate_version": "0.3.0",
+"upstream_repo": "jettify/uf-ahrs",
+"upstream_commit": "f254a1393b7dec55935b2d857ef9a549b182caeb",
+"compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+"profile": "release (opt-level=3, lto=fat, codegen-units=1)",
+"regime": "B (bit-exact IEEE-754 f32, 0 ULP vs upstream uf-ahrs release build, IsFinite/NotNan, unit-quaternion norm invariants, zero-vector degenerate safety)",
+"endianness": "little",
+"dtype": "f32",
+"sample_rate_hz": 100.0,
+"sample_period_ms": 10,
+"total_nan_count": 0,
+"total_inf_count": 0,
+"filter_configs": {
+"mahony_6d": {
+"api": "Mahony::update_imu(gyro, accel) -> UnitQuaternion<f32>",
+"kp": 0.74,
+"ki": 0.0012,
+"tau_accelerometer_ms": 0,
+"sample_period_ms": 10
+},
+"mahony_9d": {
+"api": "Mahony::update(gyro, accel, mag) -> UnitQuaternion<f32>",
+"kp": 0.74,
+"ki": 0.0012,
+"tau_accelerometer_ms": 0,
+"sample_period_ms": 10
+},
+"madgwick_6d": {
+"api": "Madgwick::update_imu(gyro, accel) -> UnitQuaternion<f32>",
+"beta": 0.05,
+"tau_accelerometer_ms": 0,
+"sample_period_ms": 10
+},
+"madgwick_9d": {
+"api": "Madgwick::update(gyro, accel, mag) -> UnitQuaternion<f32>",
+"beta": 0.05,
+"tau_accelerometer_ms": 0,
+"sample_period_ms": 10
+},
+"vqf_6d": {
+"api": "Vqf::update_imu(gyro, accel) -> UnitQuaternion<f32>",
+"tau_accelerometer_s": 3.0,
+"tau_magnetometer_s": 9.0,
+"do_magnetometer_update": true,
+"do_bias_estimation": true,
+"do_rest_bias_estimation": true,
+"bias_sigma_initial": 0.5,
+"bias_forgetting_time_s": 100.0,
+"bias_clip": 2.0,
+"bias_sigma_motion": 0.1,
+"bias_vertical_forgetting_factor": 0.0001,
+"bias_sigma_rest": 0.03,
+"rest_min_duration_s": 1.5,
+"rest_filter_tau_s": 0.5,
+"rest_threshold_gyro": 2.0,
+"rest_threshold_accel": 0.5,
+"magnetometer_current_tau_s": 0.05,
+"magnetometer_reference_tau_s": 20.0,
+"magnetometer_norm_threshold": 0.1,
+"magnetometer_dip_threshold": 10.0,
+"magnetometer_new_time_s": 20.0,
+"magnetometer_new_first_time_s": 5.0,
+"magnetometer_new_min_gyro": 20.0,
+"magnetometer_min_undisturbed_time_s": 0.5,
+"magnetometer_max_rejection_time_s": 60.0,
+"magnetometer_rejection_factor": 2.0,
+"sample_period_ms": 10
+},
+"vqf_9d": {
+"api": "Vqf::update(gyro, accel, mag) -> UnitQuaternion<f32>",
+"tau_accelerometer_s": 3.0,
+"tau_magnetometer_s": 9.0,
+"do_magnetometer_update": true,
+"do_bias_estimation": true,
+"do_rest_bias_estimation": true,
+"bias_sigma_initial": 0.5,
+"bias_forgetting_time_s": 100.0,
+"bias_clip": 2.0,
+"bias_sigma_motion": 0.1,
+"bias_vertical_forgetting_factor": 0.0001,
+"bias_sigma_rest": 0.03,
+"rest_min_duration_s": 1.5,
+"rest_filter_tau_s": 0.5,
+"rest_threshold_gyro": 2.0,
+"rest_threshold_accel": 0.5,
+"magnetometer_current_tau_s": 0.05,
+"magnetometer_reference_tau_s": 20.0,
+"magnetometer_norm_threshold": 0.1,
+"magnetometer_dip_threshold": 10.0,
+"magnetometer_new_time_s": 20.0,
+"magnetometer_new_first_time_s": 5.0,
+"magnetometer_new_min_gyro": 20.0,
+"magnetometer_min_undisturbed_time_s": 0.5,
+"magnetometer_max_rejection_time_s": 60.0,
+"magnetometer_rejection_factor": 2.0,
+"sample_period_ms": 10
+}
+},
+"input_layout": {
+"stride_f32": 9,
+"stride_bytes": 36,
+"fields": [
+{ "offset": 0, "name": "gyro_x", "unit": "rad/s" },
+{ "offset": 1, "name": "gyro_y", "unit": "rad/s" },
+{ "offset": 2, "name": "gyro_z", "unit": "rad/s" },
+{ "offset": 3, "name": "accel_x", "unit": "m/s^2" },
+{ "offset": 4, "name": "accel_y", "unit": "m/s^2" },
+{ "offset": 5, "name": "accel_z", "unit": "m/s^2" },
+{ "offset": 6, "name": "mag_x", "unit": "uT" },
+{ "offset": 7, "name": "mag_y", "unit": "uT" },
+{ "offset": 8, "name": "mag_z", "unit": "uT" }
+]
+},
+"golden_layouts": {
+"mahony": {
+"stride_f32": 7,
+"stride_bytes": 28,
+"fields": [
+{ "offset": 0, "name": "q_w", "unit": "1" },
+{ "offset": 1, "name": "q_x", "unit": "1" },
+{ "offset": 2, "name": "q_y", "unit": "1" },
+{ "offset": 3, "name": "q_z", "unit": "1" },
+{ "offset": 4, "name": "bias_x", "unit": "rad/s" },
+{ "offset": 5, "name": "bias_y", "unit": "rad/s" },
+{ "offset": 6, "name": "bias_z", "unit": "rad/s" }
+]
+},
+"madgwick": {
+"stride_f32": 4,
+"stride_bytes": 16,
+"fields": [
+{ "offset": 0, "name": "q_w", "unit": "1" },
+{ "offset": 1, "name": "q_x", "unit": "1" },
+{ "offset": 2, "name": "q_y", "unit": "1" },
+{ "offset": 3, "name": "q_z", "unit": "1" }
+]
+},
+"vqf": {
+"stride_f32": 10,
+"stride_bytes": 40,
+"fields": [
+{ "offset": 0, "name": "q_w", "unit": "1" },
+{ "offset": 1, "name": "q_x", "unit": "1" },
+{ "offset": 2, "name": "q_y", "unit": "1" },
+{ "offset": 3, "name": "q_z", "unit": "1" },
+{ "offset": 4, "name": "bias_x", "unit": "rad/s" },
+{ "offset": 5, "name": "bias_y", "unit": "rad/s" },
+{ "offset": 6, "name": "bias_z", "unit": "rad/s" },
+{ "offset": 7, "name": "delta", "unit": "rad" },
+{ "offset": 8, "name": "is_rest_phase", "unit": "bool_0_1" },
+{ "offset": 9, "name": "is_magnetometer_disturbed", "unit": "bool_0_1" }
+]
+}
+},
+"suites": {
+    "motion_4096": {
+      "description": "4096 frames @ 100 Hz (40.96 s): rest (0..512) -> smooth 3-axis rotation with small gyro bias (512..2048) -> rotation + world magnetic disturbance +[15, 80, 60] uT (2048..3072) -> smooth return to identity & rest (3072..4096)",
+      "sample_rate_hz": 100.0,
+      "dt_ms": 10,
+      "frames": 4096,
+      "input_file": "inputs/motion_4096.f32.bin",
+      "input_bytes": 147456,
+      "filters": {
+        "mahony_6d": {
+          "golden_file": "golden/motion_4096__mahony_6d.f32.bin",
+          "golden_bytes": 114688,
+          "frames": 4096,
+          "q_norm_min": 0.9999999272691578,
+          "q_norm_max": 1.0000001052228353,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "mahony_9d": {
+          "golden_file": "golden/motion_4096__mahony_9d.f32.bin",
+          "golden_bytes": 114688,
+          "frames": 4096,
+          "q_norm_min": 0.9999999254411566,
+          "q_norm_max": 1.0000001120901323,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "madgwick_6d": {
+          "golden_file": "golden/motion_4096__madgwick_6d.f32.bin",
+          "golden_bytes": 65536,
+          "frames": 4096,
+          "q_norm_min": 0.9999999063531135,
+          "q_norm_max": 1.000000116491936,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "madgwick_9d": {
+          "golden_file": "golden/motion_4096__madgwick_9d.f32.bin",
+          "golden_bytes": 65536,
+          "frames": 4096,
+          "q_norm_min": 0.9999999043143452,
+          "q_norm_max": 1.0000001238265919,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "vqf_6d": {
+          "golden_file": "golden/motion_4096__vqf_6d.f32.bin",
+          "golden_bytes": 163840,
+          "frames": 4096,
+          "q_norm_min": 0.9999999277326501,
+          "q_norm_max": 1.0000102153423456,
+          "nan_count": 0,
+          "inf_count": 0,
+          "rest_frames": 976,
+          "mag_disturbed_frames": 4096
+        },
+        "vqf_9d": {
+          "golden_file": "golden/motion_4096__vqf_9d.f32.bin",
+          "golden_bytes": 163840,
+          "frames": 4096,
+          "q_norm_min": 0.9999999143610651,
+          "q_norm_max": 1.000010249008272,
+          "nan_count": 0,
+          "inf_count": 0,
+          "rest_frames": 976,
+          "mag_disturbed_frames": 2220
+        }
+      }
+    },
+    "silence_1024": {
+      "description": "1024 frames @ 100 Hz (10.24 s) of all-zero gyroscope, accelerometer, and magnetometer",
+      "sample_rate_hz": 100.0,
+      "dt_ms": 10,
+      "frames": 1024,
+      "input_file": "inputs/silence_1024.f32.bin",
+      "input_bytes": 36864,
+      "filters": {
+        "mahony_6d": {
+          "golden_file": "golden/silence_1024__mahony_6d.f32.bin",
+          "golden_bytes": 28672,
+          "frames": 1024,
+          "q_norm_min": 1.0,
+          "q_norm_max": 1.0,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "mahony_9d": {
+          "golden_file": "golden/silence_1024__mahony_9d.f32.bin",
+          "golden_bytes": 28672,
+          "frames": 1024,
+          "q_norm_min": 1.0,
+          "q_norm_max": 1.0,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "madgwick_6d": {
+          "golden_file": "golden/silence_1024__madgwick_6d.f32.bin",
+          "golden_bytes": 16384,
+          "frames": 1024,
+          "q_norm_min": 1.0,
+          "q_norm_max": 1.0,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "madgwick_9d": {
+          "golden_file": "golden/silence_1024__madgwick_9d.f32.bin",
+          "golden_bytes": 16384,
+          "frames": 1024,
+          "q_norm_min": 1.0,
+          "q_norm_max": 1.0,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "vqf_6d": {
+          "golden_file": "golden/silence_1024__vqf_6d.f32.bin",
+          "golden_bytes": 40960,
+          "frames": 1024,
+          "q_norm_min": 1.0,
+          "q_norm_max": 1.0,
+          "nan_count": 0,
+          "inf_count": 0,
+          "rest_frames": 0,
+          "mag_disturbed_frames": 1024
+        },
+        "vqf_9d": {
+          "golden_file": "golden/silence_1024__vqf_9d.f32.bin",
+          "golden_bytes": 40960,
+          "frames": 1024,
+          "q_norm_min": 1.0,
+          "q_norm_max": 1.0,
+          "nan_count": 0,
+          "inf_count": 0,
+          "rest_frames": 0,
+          "mag_disturbed_frames": 1024
+        }
+      }
+    },
+    "extreme_1024": {
+      "description": "1024 frames @ 100 Hz (10.24 s): baseline motion with zero-accel dropouts (100..130, 500..520), zero-mag dropouts (200..250, 500..530), gyro spikes (35..-40 rad/s at 300..305, 100..-100 rad/s at 600), tiny gyro (1e-8 rad/s at 740..760), antipodal gravity (400..420), large accel/mag spikes (800..810), and zero-gyro tail (900..1024)",
+      "sample_rate_hz": 100.0,
+      "dt_ms": 10,
+      "frames": 1024,
+      "input_file": "inputs/extreme_1024.f32.bin",
+      "input_bytes": 36864,
+      "filters": {
+        "mahony_6d": {
+          "golden_file": "golden/extreme_1024__mahony_6d.f32.bin",
+          "golden_bytes": 28672,
+          "frames": 1024,
+          "q_norm_min": 0.9999999274465244,
+          "q_norm_max": 1.0000001058383148,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "mahony_9d": {
+          "golden_file": "golden/extreme_1024__mahony_9d.f32.bin",
+          "golden_bytes": 28672,
+          "frames": 1024,
+          "q_norm_min": 0.9999999294648597,
+          "q_norm_max": 1.0000001001428465,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "madgwick_6d": {
+          "golden_file": "golden/extreme_1024__madgwick_6d.f32.bin",
+          "golden_bytes": 16384,
+          "frames": 1024,
+          "q_norm_min": 0.9999999337339147,
+          "q_norm_max": 1.0000001130919938,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "madgwick_9d": {
+          "golden_file": "golden/extreme_1024__madgwick_9d.f32.bin",
+          "golden_bytes": 16384,
+          "frames": 1024,
+          "q_norm_min": 0.9999999274478014,
+          "q_norm_max": 1.000000129823048,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "vqf_6d": {
+          "golden_file": "golden/extreme_1024__vqf_6d.f32.bin",
+          "golden_bytes": 40960,
+          "frames": 1024,
+          "q_norm_min": 0.9999999493814878,
+          "q_norm_max": 1.0000084736053687,
+          "nan_count": 0,
+          "inf_count": 0,
+          "rest_frames": 0,
+          "mag_disturbed_frames": 1024
+        },
+        "vqf_9d": {
+          "golden_file": "golden/extreme_1024__vqf_9d.f32.bin",
+          "golden_bytes": 40960,
+          "frames": 1024,
+          "q_norm_min": 0.9999999512331738,
+          "q_norm_max": 1.000008496034929,
+          "nan_count": 0,
+          "inf_count": 0,
+          "rest_frames": 0,
+          "mag_disturbed_frames": 1024
+        }
+      }
+    },
+    "long_horizon_50k": {
+      "description": "50000 frames @ 100 Hz (500 s) of analytic smooth ZYX 3-axis rotation with consistent body-frame angular rate, gravity, and magnetic field",
+      "sample_rate_hz": 100.0,
+      "dt_ms": 10,
+      "frames": 50000,
+      "input_file": "inputs/long_horizon_50k.f32.bin",
+      "input_bytes": 1800000,
+      "filters": {
+        "mahony_6d": {
+          "golden_file": "golden/long_horizon_50k__mahony_6d.f32.bin",
+          "golden_bytes": 1400000,
+          "frames": 50000,
+          "q_norm_min": 0.9999999171025576,
+          "q_norm_max": 1.0000001139708812,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "mahony_9d": {
+          "golden_file": "golden/long_horizon_50k__mahony_9d.f32.bin",
+          "golden_bytes": 1400000,
+          "frames": 50000,
+          "q_norm_min": 0.9999999125385978,
+          "q_norm_max": 1.0000001111138672,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "madgwick_6d": {
+          "golden_file": "golden/long_horizon_50k__madgwick_6d.f32.bin",
+          "golden_bytes": 800000,
+          "frames": 50000,
+          "q_norm_min": 0.9999998916070508,
+          "q_norm_max": 1.0000001320068101,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "madgwick_9d": {
+          "golden_file": "golden/long_horizon_50k__madgwick_9d.f32.bin",
+          "golden_bytes": 800000,
+          "frames": 50000,
+          "q_norm_min": 0.9999998710259818,
+          "q_norm_max": 1.0000001415747026,
+          "nan_count": 0,
+          "inf_count": 0
+        },
+        "vqf_6d": {
+          "golden_file": "golden/long_horizon_50k__vqf_6d.f32.bin",
+          "golden_bytes": 2000000,
+          "frames": 50000,
+          "q_norm_min": 0.9999998807883753,
+          "q_norm_max": 1.0000001627187467,
+          "nan_count": 0,
+          "inf_count": 0,
+          "rest_frames": 0,
+          "mag_disturbed_frames": 50000
+        },
+        "vqf_9d": {
+          "golden_file": "golden/long_horizon_50k__vqf_9d.f32.bin",
+          "golden_bytes": 2000000,
+          "frames": 50000,
+          "q_norm_min": 0.9999998561676576,
+          "q_norm_max": 1.0000001694607947,
+          "nan_count": 0,
+          "inf_count": 0,
+          "rest_frames": 0,
+          "mag_disturbed_frames": 36546
+        }
+      }
+    }
+}
+}
